@@ -1,6 +1,6 @@
 // Paste the Firebase Web App configuration here (include databaseURL).
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyDNmsHlqQsbdPmCO_j4peliu4YbXR-2Ino",
   authDomain: "database-management-lab-27185.firebaseapp.com",
   projectId: "database-management-lab-27185",
