@@ -1,0 +1,100 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && auth.uid === 'OKpatvNulpg8hxvYs4lqYEt7Orv1' && auth.token.firebase.sign_in_provider === 'password'",
+        ".write": "auth != null && auth.uid === 'OKpatvNulpg8hxvYs4lqYEt7Orv1' && auth.token.firebase.sign_in_provider === 'password'",
+        "control": {
+          ".read": "auth != null && $room.matches(/^[A-Z2-9]{8}$/) && data.exists()"
+        },
+        "students": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'anonymous'",
+            ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'anonymous' && $room.matches(/^[A-Z2-9]{8}$/) && root.child('rooms').child($room).child('control').exists() && root.child('rooms').child($room).child('control').child('closed').val() === false && newData.exists() && newData.child('epoch').val() === root.child('rooms').child($room).child('control').child('epoch').val() && newData.child('mission').val() === root.child('rooms').child($room).child('control').child('mission').val() + 1",
+            ".validate": "newData.hasChildren(['name','group','mission','epoch','pass','cost','capacity','available','requiredBlocks','rf','nodeCount','onlineNodes','checksPassed','checksTotal','submitted','completed','submissions','detail','lastSeen'])",
+            "$other": {
+              ".validate": false
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 24 && newData.val().length > 0"
+            },
+            "group": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "completed": {
+              ".validate": "newData.isString() && newData.val().length <= 200"
+            },
+            "detail": {
+              ".validate": "newData.isString() && newData.val().length <= 28000"
+            },
+            "mission": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5"
+            },
+            "epoch": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100000"
+            },
+            "cost": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+            },
+            "capacity": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000"
+            },
+            "available": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 24"
+            },
+            "requiredBlocks": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 24"
+            },
+            "rf": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4"
+            },
+            "nodeCount": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8"
+            },
+            "onlineNodes": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 8"
+            },
+            "checksPassed": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10"
+            },
+            "checksTotal": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10"
+            },
+            "pass": {
+              ".validate": "newData.isBoolean()"
+            },
+            "submitted": {
+              ".validate": "newData.isBoolean()"
+            },
+            "lastSeen": {
+              ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 120000"
+            },
+            "submissions": {
+              ".validate": "newData.isString() && newData.val().length <= 20000"
+            }
+          }
+        },
+        "votes": {
+          "$poll": {
+            "$uid": {
+              ".read": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'anonymous'",
+              ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'anonymous' && root.child('rooms').child($room).child('control').child('closed').val() === false && root.child('rooms').child($room).child('students').child($uid).exists() && root.child('rooms').child($room).child('control').child('poll').child('id').val() === $poll && root.child('rooms').child($room).child('control').child('poll').child('open').val() === true && newData.exists()",
+              ".validate": "newData.hasChildren(['choice','at'])",
+              "choice": {
+                ".validate": "newData.isString() && newData.val().matches(/^[0-3]$/)"
+              },
+              "at": {
+                ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 120000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
