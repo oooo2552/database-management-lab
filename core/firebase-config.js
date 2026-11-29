@@ -7,5 +7,6 @@ export const firebaseConfig = {
   storageBucket: "database-management-lab-27185.firebasestorage.app",
   messagingSenderId: "218205976560",
   appId: "1:218205976560:web:6c711a3038532a0e0d0f35",
-  measurementId: "G-PPSQH10L0E"
+  measurementId: "G-PPSQH10L0E",
+  databaseURL: "https://database-management-lab-27185-default-rtdb.asia-southeast1.firebasedatabase.app/"
 };
