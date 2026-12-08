@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>商品查詢實驗室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5ef;color:#17353c;font:16px/1.6 system-ui,'Microsoft JhengHei',sans-serif}main{max-width:1080px;margin:auto;padding:clamp(18px,5vw,54px)}h1{font-size:clamp(2rem,5vw,3.4rem);margin:0;line-height:1.2}h2{margin:0 0 8px;font-size:1.3rem}section{border:1px solid #d5dfd5;background:white;border-radius:14px;padding:22px;margin:18px 0}p{margin:8px 0 15px}form{display:flex;flex-wrap:wrap;gap:9px;align-items:center}input,button,textarea{font:inherit;border:1px solid #91a9a1;border-radius:7px;padding:8px 11px}button{background:#146c58;color:#fff;cursor:pointer}button.secondary{background:white;color:#146c58}button:disabled{opacity:.55}textarea{width:100%;min-height:130px;font-family:monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf2ed;padding:12px;border-radius:8px;margin:5px 0}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px;border-bottom:1px solid #d5dfd5}th:last-child,td:last-child{text-align:right}details{margin-top:16px}summary{cursor:pointer;color:#146c58;font-weight:650}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}.muted{color:#466267}a{color:#146c58}:focus-visible{outline:3px solid #a54d26;outline-offset:2px}@media(max-width:650px){.grid{grid-template-columns:1fr}section{padding:15px}}
+</style></head><body><main>
+<a href="../../">返回資料庫管理實驗室</a><header><h1>商品查詢實驗室</h1><p>瀏覽器 → 模擬後端 → SQLite。使用虛構的 PRODUCT 資料，SQL 在瀏覽器內執行。</p></header>
+<section><h2>查詢商品</h2><form id="lookup"><label for="vendor">供應商代碼</label><input id="vendor" value="25595" maxlength="72" list="vendors" autocomplete="off"><datalist id="vendors"><option value="25595"><option value="23118"></datalist><button>查詢</button><button type="button" class="secondary" data-code="99999">查無資料</button><button type="button" class="secondary" data-code="25595,x">格式不符</button></form>
+<p id="message" role="status">輸入代碼後按查詢。多組代碼可用逗號分隔。</p><table id="products" hidden><thead><tr><th scope="col">商品代碼</th><th scope="col">商品名稱</th><th scope="col">價格</th></tr></thead><tbody></tbody></table>
+<details><summary>開發者觀察區 · 模擬 HTTP</summary><div class="grid"><div>請求與 SQL 參數<pre id="trace">尚未查詢</pre></div><div>狀態碼與 JSON<pre id="response">尚未查詢</pre></div></div></details></section>
+<section><h2>SQL 練習</h2><p class="muted">PRODUCT 欄位：P_CODE、P_DESCRIPT、P_PRICE、V_CODE。試著查兩個供應商，再依價格由高到低排序。</p><label for="sql">SQLite SELECT 查詢</label><textarea id="sql" spellcheck="false">SELECT P_CODE, P_DESCRIPT, P_PRICE, V_CODE
+FROM PRODUCT
+WHERE V_CODE = 25595
+ORDER BY P_PRICE;</textarea><button type="button" id="run">執行 SQL</button><pre id="sql-output" role="status">尚未執行</pre></section>
+</main><script>
+const $ = id => document.getElementById(id);
+const src = String.raw`
+let engine;
+self.onmessage=async ({data})=>{
+ let db,stmt;
+ try{
+  if(!engine){const base='https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/';importScripts(base+'sql-wasm.js');engine=initSqlJs({locateFile:file=>base+file});}
+  const SQL=await engine;db=new SQL.Database();
+  db.run("CREATE TABLE PRODUCT(P_CODE TEXT PRIMARY KEY,P_DESCRIPT TEXT,P_PRICE NUMERIC,V_CODE INTEGER);INSERT INTO PRODUCT VALUES ('P01','HDMI cable',120,25595),('P02','USB hub',350,23118),('P03','Webcam',890,25595);PRAGMA query_only=ON;");
+  stmt=db.prepare(data.sql);if(data.params.length)stmt.bind(data.params);
+  const rows=[];while(rows.length<101&&stmt.step())rows.push(stmt.getAsObject());
+  self.postMessage({rows:rows.slice(0,100),truncated:rows.length>100});
+ }catch(error){self.postMessage({error:error.message||String(error)});}finally{if(stmt)stmt.free();if(db)db.close();}
+};
+`;
+let worker,pending=false;
+function busy(value){pending=value;document.querySelectorAll('button').forEach(b=>b.disabled=value);}
+function run(sql,params=[]){return new Promise((resolve,reject)=>{
+ if(!worker){const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}}
+ const current=worker;
+ const fail=message=>{clearTimeout(timer);current.terminate();worker=null;reject(new Error(message));};
+ const timer=setTimeout(()=>fail('查詢逾時，請確認網路可載入 sql.js 或縮小查詢範圍。'),12000);
+ current.onerror=()=>fail('無法啟動 SQLite。');
+ current.onmessage=({data})=>{clearTimeout(timer);if(data.error)fail(data.error);else resolve(data);};
+ current.postMessage({sql,params});
+});}
+function showTable(rows){const table=$('products'),body=table.tBodies[0];body.replaceChildren();for(const row of rows){const tr=body.insertRow();for(const val of [row.P_CODE,row.P_DESCRIPT,row.P_PRICE])tr.insertCell().textContent=val;}table.hidden=!rows.length;}
+async function lookup(){
+ if(pending)return;
+ const raw=$('vendor').value.trim(), codes=raw.split(',').map(x=>x.trim());
+ const lines=['GET /products?'+new URLSearchParams({vcodes:raw})];
+ showTable([]);$('response').textContent='等待結果';
+ if(codes.length>10||codes.some(x=>!/^[0-9]{1,6}$/.test(x))){const error='請輸入 1–10 組數字代碼，每組以逗號分隔。';$('message').textContent=error;$('trace').textContent=lines.concat('後端驗證失敗，未執行 SQL。').join('\n');$('response').textContent='400 Bad Request\n'+JSON.stringify({error},null,2);return;}
+ const params=codes.map(Number),sql='SELECT P_CODE, P_DESCRIPT, P_PRICE FROM PRODUCT WHERE V_CODE IN ('+params.map(()=>'?').join(', ')+') ORDER BY P_CODE';
+ lines.push(sql,'繫結值：'+JSON.stringify(params));$('trace').textContent=lines.join('\n');busy(true);$('message').textContent='正在查詢…';
+ try{const {rows}=await run(sql,params);showTable(rows);$('message').textContent=rows.length?'找到 '+rows.length+' 筆商品':'找不到符合條件的商品。';$('response').textContent='200 OK\n'+JSON.stringify(rows,null,2);}
+ catch(error){$('message').textContent='瀏覽器查詢引擎無法執行。';$('response').textContent=error.message;}
+ finally{busy(false);}
+}
+$('lookup').addEventListener('submit',event=>{event.preventDefault();lookup();});
+document.querySelectorAll('[data-code]').forEach(b=>b.onclick=()=>{$('vendor').value=b.dataset.code;lookup();});
+$('run').onclick=async()=>{if(pending)return;const sql=$('sql').value.trim(),out=$('sql-output');if(!/^select\b/i.test(sql)){out.textContent='請輸入 SELECT 查詢。';return;}busy(true);out.textContent='正在執行…';try{const {rows,truncated}=await run(sql);out.textContent=(truncated?'只顯示前 100 筆\n':'')+JSON.stringify(rows,null,2);}catch(error){out.textContent=error.message;}finally{busy(false);}};
+</script></body></html>
