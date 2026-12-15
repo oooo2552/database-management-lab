@@ -24,15 +24,15 @@ table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:6px;bord
 <header><a href="./">資料庫管理 Lab</a><h1>選舉機率實驗室</h1><p>兩位虛構候選人。從同一次民調的抽樣誤差，算到不同開票所出現相同票數的機率。</p>
 <nav aria-label="實驗"><a href="#poll">民調與得票率</a><a href="#logit">羅吉斯回歸</a><a href="#stations">開票所同票數</a></nav></header>
 <section id="poll"><h2>民調抽樣與得票率</h2>
-<p>先指定參與投票且投出有效票的選民中，投 A 的機率 p。這是模擬前提，B 的支持率自動為 1 − p。</p>
-<div class="controls"><label>A 的預設支持率（%）<input id="p" type="number" min="0" max="100" step=".1" value="52"></label><label>民調樣本數 n<input id="n" type="number" min="1" max="10000" value="1000"></label><label>模擬選舉有效票 N<input id="elect" type="number" min="1" max="100000" value="10000"></label></div>
-<div class="results" id="forecast" aria-live="polite"></div>
-<div class="actions"><button id="sample">抽一份民調</button><button id="repeat">重抽 2,000 份</button><button class="alt" id="example">載入教材 520／1,000</button></div>
+<p>先把有效票選民分成固定投 A、固定投 B 與中間選民。中間選民每人獨立隨機投 A 或 B，各有 50% 機率。</p>
+<div class="controls"><label>固定投 A（%）<input id="p" type="number" min="0" max="100" step=".1" value="47"></label><label>中間選民（%）<input id="middle" type="number" min="0" max="100" step=".1" value="10"></label><div class="stat"><span>固定投 B（剩餘比例）</span><b id="base-b">43.0%</b></div><label>民調樣本數 n<input id="n" type="number" min="1" max="10000" value="1000"></label><label>模擬選舉有效票 N<input id="elect" type="number" min="1" max="100000" value="10000"></label></div>
+<p id="allocation"></p><div class="results" id="forecast" aria-live="polite"></div><div class="actions"><button id="draw-election">模擬一次正式開票</button></div><p id="election-output" aria-live="polite"></p><h3>民調抽樣</h3><p>用模型的預期得票率 p 模擬獨立抽樣，觀察樣本比例如何波動。</p>
+<div class="actions"><button id="sample">抽一份民調</button><button id="repeat">重抽 2,000 份</button></div>
 <div class="results" id="survey" aria-live="polite"></div>
 <canvas id="poll-chart" class="chart" role="img" aria-label="民調得票率分布，藍線為理論，橘色為重複抽樣"></canvas>
 <p class="legend"><span class="theory">━━ 二項理論</span>　<span class="sample">■ 重複抽樣</span>　橫軸為民調的 A 得票率，縱軸為區間內的比例。</p><p id="coverage" aria-live="polite"></p>
-<details><summary>看公式與假設</summary><p class="formula">X ∼ Bin(n,p)，P(X=k) = C(n,k)pᵏ(1−p)ⁿ⁻ᵏ；E(X/n)=p，SD(X/n)=√[p(1−p)/n]。</p><p>民調信賴區間使用 95% Wilson 區間。B 的區間由 A 的兩端互補。判讀 A 是否在推論上領先時，直接看 A 的區間是否整段高於 50%。重抽覆蓋率是每份民調的 Wilson 區間涵蓋同一個 p 的比例。</p><p>模型把每票視為獨立且同機率。此處區間只處理抽樣誤差。未表態、投票率、非回覆和選情變動需要另外建模。</p></details></section>
-<section id="logit"><h2>羅吉斯回歸為什麼有 S 形？</h2><p>基準機率沿用上方 A 的支持率。設定一個虛構特徵 x 與係數 β，觀察機率和勝算如何變動。</p>
+<details><summary>看公式與假設</summary><p class="formula">X ∼ Bin(n,p)，P(X=k) = C(n,k)pᵏ(1−p)ⁿ⁻ᵏ；E(X/n)=p，SD(X/n)=√[p(1−p)/n]。</p><p>民調信賴區間使用 95% Wilson 區間。B 的區間由 A 的兩端互補。判讀 A 是否在推論上領先時，直接看 A 的區間是否整段高於 50%。重抽覆蓋率是每份民調的 Wilson 區間涵蓋同一個 p 的比例。</p><p>民調採用獨立抽樣的二項近似。正式開票另固定三組人數，只有中間選民隨機分票，因此 A 的總票數 = A 固定票 + Bin(中間選民人數, 0.5)。此處區間只處理民調抽樣誤差。未表態、投票率、非回覆和選情變動需要另外建模。</p></details></section>
+<section id="logit"><h2>羅吉斯回歸為什麼有 S 形？</h2><p>基準機率沿用上方 A 的模型預期得票率。設定一個虛構特徵 x 與係數 β，觀察機率和勝算如何變動。</p>
 <div class="controls"><label>特徵 x <output id="xval"></output><input id="x" type="range" min="-3" max="3" value="1" step=".1"></label><label>係數 β <output id="bval"></output><input id="beta" type="range" min="-2" max="2" value=".7" step=".05"></label></div>
 <div class="results" id="log-out" aria-live="polite"></div><canvas id="log-chart" class="chart" role="img" aria-label="特徵與 A 投票機率的 S 形曲線"></canvas>
 <p class="formula">log[p(x)/(1−p(x))] = log[p₀/(1−p₀)] + βx；x 每增加 1，勝算乘上 eᵝ。</p>
@@ -40,7 +40,7 @@ table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:6px;bord
 <section id="stations"><h2>不同開票所會開出一模一樣的票數嗎？</h2>
 <p>比較的是 (A 票數, B 票數) 這一對數字。例如兩所都是 (260, 240)。</p>
 <div class="controls"><label>每所有效票 n<input id="station-n" type="number" min="1" max="10000" value="500"></label><label>觀察開票所數 m<input id="m" type="number" min="2" max="250" value="30"></label></div>
-<small>這組開票所共用上方的 A 支持率與每所有效票數，模型假設各所獨立。</small>
+<small>這個實驗假設各所獨立，且每票按上方 A 的預期得票率 p 抽樣。每所的三組人數在此可以波動。</small>
 <div id="pair-results" class="results" aria-live="polite"></div>
 <div class="actions"><button id="draw-stations">模擬一次開票</button><button id="repeat-stations">重做 2,000 次</button></div>
 <p id="station-sim" aria-live="polite"></p><div id="station-table"></div>
@@ -95,7 +95,7 @@ const pct=(x,d=2)=>(x*100).toFixed(d)+'%';
 const probability=x=>x>0&&x<.00005?(x*100).toExponential(2)+'%':pct(x,4);
 const count=x=>x.toLocaleString('zh-TW',{maximumFractionDigits:2});
 const card=(label,value)=>'<div class="stat"><span>'+label+'</span><b>'+value+'</b></div>';
-let p,n,N,q,pollSample,drawn=null,pollRuns=null,stationQ,drawStation,m,stationN;
+let p,n,N,q,pollSample,drawn=null,pollRuns=null,stationQ,drawStation,m,stationN,baseA,baseB,swing,drawSwing;
 function rangeText(interval){return pct(interval[0])+' ～ '+pct(interval[1]);}
 function frame(id,labels,yMax){
  const canvas=el(id), width=Math.max(250,canvas.clientWidth),height=255,dpr=devicePixelRatio||1;
@@ -122,11 +122,29 @@ function paintPoll(){
  model.forEach((mass,i)=>{const from=x(i/bins),to=x((i+1)/bins),py=y(mass);if(i===0)c.moveTo(from,py);else c.lineTo(from,py);c.lineTo(to,py);});c.stroke();
 }
 function refreshPoll(){
- p=number('p',0,100)/100;n=number('n',1,10000,true);N=number('elect',1,100000,true);
+ const aUnits=Math.round(number('p',0,100)*10);
+ const maxMiddle=1000-aUnits;
+ const middleUnits=Math.min(maxMiddle,Math.round(number('middle',0,100)*10));
+ const bUnits=1000-aUnits-middleUnits;
+ el('middle').max=maxMiddle/10;
+ el('middle').value=middleUnits/10;
+ el('base-b').textContent=pct(bUnits/1000,1);
+ p=(aUnits+middleUnits/2)/1000;
+ n=number('n',1,10000,true);N=number('elect',1,100000,true);
+ const units=[aUnits,bUnits,middleUnits];
+ const groups=units.map(u=>Math.floor(u*N/1000));
+ const order=[0,1,2].sort((i,j)=>(units[j]*N)%1000-(units[i]*N)%1000);
+ const remaining=N-groups.reduce((sum,num)=>sum+num,0);
+ for(let i=0;i<remaining;i++)groups[order[i]]++;
+ [baseA,baseB,swing]=groups;
  q=binomial(n,p);pollSample=sampler(q);drawn=null;pollRuns=null;
- const election=binomial(N,p);let a=0,tie=0,b=0;
- election.forEach((mass,k)=>{if(k*2>N)a+=mass;else if(k*2<N)b+=mass;else tie=mass;});
- el('forecast').innerHTML=card('預期得票率 A／B',pct(p,1)+' ／ '+pct(1-p,1))+card('模型下 A 勝／平／B 勝',[a,tie,b].map(x=>pct(x,1)).join(' ／ '));
+ const election=binomial(swing,.5);drawSwing=sampler(election);
+ let a=0,tie=0,b=0;
+ election.forEach((mass,k)=>{const av=baseA+k;if(av*2>N)a+=mass;else if(av*2<N)b+=mass;else tie=mass;});
+ el('allocation').textContent='本次總票數 '+count(N)+'：A 固定 '+count(baseA)+' 票、B 固定 '+count(baseB)+' 票、中間 '+count(swing)+' 人（依比例分配整數）。';
+ const expected=(baseA+swing/2)/N;
+ el('forecast').innerHTML=card('正式開票預期 A／B（按整數人數）',pct(expected,2)+' ／ '+pct(1-expected,2))+card('模型下 A 勝／平／B 勝',[a,tie,b].map(x=>pct(x,2)).join(' ／ '));
+ el('election-output').textContent='';
  renderSurvey();paintLogit();refreshStations();
 }
 function renderSurvey(){
@@ -167,7 +185,10 @@ el('repeat').onclick=()=>{
  for(let i=0;i<2000;i++){const v=pollSample();hist[v]++;const [lo,hi]=wilson(v,n);if(lo<=p&&p<=hi)hits++;}
  pollRuns={hist,hits};renderSurvey();
 };
-el('example').onclick=()=>{el('p').value=52;el('n').value=1000;refreshPoll();drawn=520;renderSurvey();};
+el('draw-election').onclick=()=>{
+ const toA=drawSwing(),totalA=baseA+toA,totalB=baseB+swing-toA;
+ el('election-output').textContent='中間選民投 A '+count(toA)+' 票、投 B '+count(swing-toA)+' 票。開票結果：A '+count(totalA)+' 票（'+pct(totalA/N)+'），B '+count(totalB)+' 票（'+pct(totalB/N)+'）。';
+};
 el('draw-stations').onclick=()=>{
  const sequence=Array.from({length:m},()=>drawStation()),frequencies=new Map();
  sequence.forEach(k=>frequencies.set(k,(frequencies.get(k)||0)+1));
@@ -186,9 +207,9 @@ el('repeat-stations').onclick=()=>{
  el('station-table').replaceChildren();
  el('station-sim').textContent='2,000 次模擬：指定兩所相同 '+pct(hitsPair/2000)+'，全部開票所至少一對相同 '+pct(hitsAny/2000)+'。';
 };
-for(const id of ['p','n','elect','station-n','m','other-n','other-p'])el(id).addEventListener('change',()=>{
+for(const id of ['p','middle','n','elect','station-n','m','other-n','other-p'])el(id).addEventListener('change',()=>{
  const input=el(id);input.value=number(id,+input.min,+input.max,input.step!=='.1');
- if(['p','n','elect'].includes(id))refreshPoll();else if(['station-n','m'].includes(id))refreshStations();else refreshOther();
+ if(['p','middle','n','elect'].includes(id))refreshPoll();else if(['station-n','m'].includes(id))refreshStations();else refreshOther();
 });
 for(const id of ['x','beta'])el(id).addEventListener('input',paintLogit);
 window.addEventListener('resize',()=>{paintPoll();paintLogit();});
