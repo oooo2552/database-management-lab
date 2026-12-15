@@ -13,9 +13,13 @@ article{background:white;border:1px solid #ccd8cf;border-radius:16px;padding:cla
 label.option{display:block;border:1px solid #ccd8cf;border-radius:8px;padding:10px;margin:8px 0;cursor:pointer}
 fieldset{border:0;padding:0;margin:12px 0}legend{font-weight:700}blockquote,.feedback{background:#e8f3eb;border-left:4px solid #247a59;margin:14px 0;padding:12px 16px}
 progress{width:100%;accent-color:#175b45}pre{white-space:pre-wrap;background:#132c27;color:#e7f6ee;padding:16px;border-radius:8px;overflow-wrap:anywhere}code{font: .9em ui-monospace,monospace}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:6px;border-bottom:1px solid #d6e0d8}.table{overflow:auto}input[type=number]{width:5em;font:inherit}input.share{width:100%;font:inherit}summary{cursor:pointer}small{color:#46635a}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ad5a12;outline-offset:3px}
+.classroom-badge{display:table;background:#e8f3eb;border:1px solid #ccd8cf;border-radius:8px;padding:4px 12px;margin:12px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.classroom-badge[hidden]{display:none}
+.join-qr{display:table;background:white;padding:20px;border:1px solid #ccd8cf;border-radius:10px;max-width:100%}
+.join-qr canvas,.join-qr img{max-width:100%;height:auto;image-rendering:pixelated}
 </style>
 <main>
-<header><a href="../../">資料庫管理 Lab</a><h1>誰是銷售冠軍？</h1><p>同一份電商資料，三種排名。找出主管真正想問的指標。</p><nav aria-label="模式"><a href="?mode=teacher">教師投影</a><a href="?mode=solo">自主練習</a></nav></header>
+<header><a href="../../">資料庫管理 Lab</a><h1>誰是銷售冠軍？</h1><p>同一份電商資料，三種排名。找出主管真正想問的指標。</p><nav aria-label="模式"><a href="?mode=teacher">教師投影</a><a href="?mode=solo">自主練習</a></nav><p id="classroom-badge" class="classroom-badge" hidden></p></header>
 <article id="game" aria-labelledby="heading"></article>
 <footer><small>輔仁大學資訊管理學系・資料庫管理</small></footer>
 <noscript>請啟用 JavaScript 以進行活動。</noscript>
@@ -202,7 +206,34 @@ const fields = [
 function go(next) {
  round = next; revealed = false; render(); document.querySelector("#heading").focus();
 }
+
+const classroomBadge = document.querySelector('#classroom-badge');
+let qrLibrary;
+function showClassroomBadge() {
+ classroomBadge.hidden = !live.session || !['teacher','class'].includes(mode);
+ if (!classroomBadge.hidden) classroomBadge.textContent = '教室識別碼：' + live.session.slice(-6).toUpperCase();
+}
+async function showJoinQr(container, link) {
+ try {
+  qrLibrary ??= new Promise((resolve,reject) => {
+   const script = document.createElement('script');
+   script.src = 'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';
+   script.onload = resolve;
+   script.onerror = () => { script.remove(); reject(Error('QR library unavailable')); };
+   document.head.append(script);
+  }).catch(error => { qrLibrary = undefined; throw error; });
+  await qrLibrary;
+  if (!container.isConnected) return;
+  container.textContent = '';
+  new QRCode(container,{text:link,width:288,height:288,correctLevel:QRCode.CorrectLevel.M});
+  container.removeAttribute('title');
+ } catch {
+  container.textContent = 'QR Code 暫時無法載入，可改用下方連結。';
+ }
+}
+
 function render() {
+ showClassroomBadge();
  const teacher = mode === "teacher";
  if (mode === "class" && live.session && !live.ready) {
   game.innerHTML = '<h2 id="heading" tabindex="-1">加入教室</h2><p role="status"></p>';
@@ -220,6 +251,10 @@ function render() {
   game.insertAdjacentHTML("beforeend",'<p><label for="share">' + (live.session ? "教室加入連結（只需分享一次）" : "本關學生連結") + '</label><input class="share" id="share" readonly></p>' +
    '<button class="secondary" id="copy">複製學生連結</button> <span id="copied" role="status"></span>');
   document.querySelector("#share").value = link.href;
+  if (live.session) {
+   game.insertAdjacentHTML("beforeend",'<p>用手機掃描 QR Code 加入教室，之後會自動跟隨老師切關。</p><div class="join-qr" id="join-qr" role="img" aria-label="教室加入 QR Code">QR Code 載入中…</div>');
+   showJoinQr(document.querySelector("#join-qr"),link.href);
+  }
   document.querySelector("#copy").onclick = async () => {
    try { await navigator.clipboard.writeText(link.href); document.querySelector("#copied").textContent = "已複製"; }
    catch { document.querySelector("#share").select(); document.querySelector("#copied").textContent = "已選取連結，請手動複製"; }
