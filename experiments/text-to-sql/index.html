@@ -45,6 +45,90 @@ let revealed = false;
 const answers = {};
 const votes = [0,0,0];
 const game = document.querySelector("#game");
+
+const live = {
+ session: /^[a-f0-9]{32}$/.test(params.get('session') || '') ? params.get('session') : '',
+ connection: null, stop: [], counts: [0,0,0], open: false, message: '',
+ async connect() {
+  if (!this.connection) {
+   this.connection = import('../../core/firebase.js').then(async api => ({...api, ...await api.connect('text-to-sql')}));
+   this.connection.catch(() => { this.connection = null; });
+  }
+  return this.connection;
+ },
+ async submit(choice) {
+  const api = await this.connect();
+  if (!api.auth.currentUser?.isAnonymous) await api.signInAnonymously(api.auth);
+  const ballot = api.ref(api.db, 'sqlVotes/' + this.session + '/votes/' + api.auth.currentUser.uid);
+  try { await api.set(ballot, choice); }
+  catch (error) {
+   if ((await api.get(ballot)).val() === choice) return;
+   throw error;
+  }
+ },
+ draw() {
+  const stats = document.querySelector('#live-stats');
+  if (stats) stats.textContent = metrics.map((label,i) => label + ' ' + this.counts[i] + ' 票').join(' ｜ ') + ' ｜ 共 ' + this.counts.reduce((a,b) => a+b,0) + ' 票';
+  const status = document.querySelector('#live-status');
+  if (status) status.textContent = this.message;
+  const close = document.querySelector('#live-close');
+  if (close) close.disabled = !this.open;
+ },
+ watch(api) {
+  this.stop.forEach(stop => stop());
+  const path = 'sqlVotes/' + this.session;
+  const fail = () => { this.message = '目前讀不到即時票數，請確認教師帳號及 Firebase 連線。'; this.draw(); };
+  this.stop = [
+   api.onValue(api.ref(api.db,path+'/meta'), snap => {
+    const meta = snap.val();
+    this.open = !!meta?.open && meta.expires > Date.now();
+    this.message = this.open ? '投票已開放。請分享本關學生連結。' : '投票已關閉或已到期。';
+    this.draw();
+   },fail),
+   api.onValue(api.ref(api.db,path+'/votes'), snap => {
+    this.counts = [0,0,0];
+    snap.forEach(ballot => { if (/^[0-2]$/.test(ballot.val())) this.counts[Number(ballot.val())]++; });
+    this.draw();
+   },fail)
+  ];
+ },
+ mount() {
+  const panel = document.querySelector('#live-panel');
+  if (!panel) return;
+  panel.innerHTML = '<h3>Firebase 即時投票</h3><form id="live-login"><p><label>教師帳號 <input name="email" type="email" autocomplete="username"></label></p><p><label>密碼 <input name="password" type="password" autocomplete="current-password"></label></p><button>開始新一輪即時投票</button></form><p id="live-status" role="status"></p><p id="live-stats" aria-live="polite"></p><button id="live-close" class="secondary" disabled>關閉投票</button>';
+  const form = panel.querySelector('form');
+  form.onsubmit = async event => {
+   event.preventDefault();
+   const button = form.querySelector('button');
+   button.disabled = true;
+   try {
+    const api = await this.connect();
+    const {email,password} = Object.fromEntries(new FormData(form));
+    if (email && password) await api.signInWithEmailAndPassword(api.auth,email,password);
+    if (!api.auth.currentUser || api.auth.currentUser.isAnonymous) throw Error('教師須先登入');
+    const session = crypto.randomUUID().replaceAll('-','');
+    const values = {['sqlVotes/' + session + '/meta']: {open:true,expires:Date.now()+25200000}};
+    if (this.session && this.open) values['sqlVotes/'+this.session+'/meta/open'] = false;
+    await api.update(api.ref(api.db), values);
+    this.session = session;
+    this.counts = [0,0,0];
+    const url = new URL(location.href);
+    url.searchParams.set('session',session);
+    history.replaceState(null,'',url);
+    this.watch(api);
+    render();
+   } catch (error) { this.message = '無法開啟投票。請核對教師登入資料及 Firebase 權限。'; this.draw(); }
+   finally { form.elements.password.value = ''; button.disabled = false; }
+  };
+  panel.querySelector('#live-close').onclick = async () => {
+   try { const api = await this.connect(); await api.set(api.ref(api.db,'sqlVotes/'+this.session+'/meta/open'),false); }
+   catch { this.message = '關閉失敗，請確認連線後再試。'; this.draw(); }
+  };
+  this.draw();
+ }
+};
+if (mode === 'teacher' && live.session) live.connect().then(api => live.watch(api)).catch(() => { live.message = '無法連線至 Firebase。'; live.draw(); });
+
 function options(name, labels) {
  return labels.map((label,i) => '<label class="option"><input type="radio" required name="' + name + '" value="' + i + '"> ' + label + '</label>').join("");
 }
@@ -91,14 +175,19 @@ function render() {
  if (teacher) {
   const link = new URL(location.href);
   link.search = "?mode=class&round=" + (round + 1);
+  if (round === 0 && live.session) link.searchParams.set("session",live.session);
   game.insertAdjacentHTML("beforeend",'<p><label for="share">本關學生連結</label><input class="share" id="share" readonly></p>' +
-   '<button class="secondary" id="copy">複製學生連結</button> <span id="copied" role="status"></span><p><small>學生可用手機作答。請用舉手或外部投票收集全班反應，本頁可手動記錄第一關票數。</small></p>');
+   '<button class="secondary" id="copy">複製學生連結</button> <span id="copied" role="status"></span>');
   document.querySelector("#share").value = link.href;
   document.querySelector("#copy").onclick = async () => {
    try { await navigator.clipboard.writeText(link.href); document.querySelector("#copied").textContent = "已複製"; }
    catch { document.querySelector("#share").select(); document.querySelector("#copied").textContent = "已選取連結，請手動複製"; }
   };
   if (round === 0) {
+   game.insertAdjacentHTML("beforeend",'<section id="live-panel"></section>');
+   live.mount();
+  }
+  if (round === 0 && !live.session) {
    const total = votes.reduce((sum,n) => sum+n,0);
    game.insertAdjacentHTML("beforeend",'<fieldset><legend>全班票數（手動輸入）</legend>' +
     metrics.map((label,i) => '<p><label>' + label + ' <input type="number" min="0" step="1" data-vote="' + i + '" value="' + votes[i] + '"></label></p>').join("") +
@@ -114,8 +203,21 @@ function render() {
   game.insertAdjacentHTML("beforeend",'<form>' + fields[round] + '<button>提交答案</button></form>');
   const form = game.querySelector("form");
   if (answer) Object.entries(answer).forEach(([name,value]) => {form.querySelector('[name="' + name + '"][value="' + value + '"]').checked = true;});
-  form.onsubmit = event => {
-   event.preventDefault(); answers[round] = Object.fromEntries(new FormData(form)); render();
+  form.onsubmit = async event => {
+   event.preventDefault();
+   const answer = Object.fromEntries(new FormData(form));
+   if (mode === "class" && round === 0 && live.session) {
+    const button = form.querySelector("button");
+    button.disabled = true;
+    form.querySelector("[role=status]")?.remove();
+    try { await live.submit(answer.metric); }
+    catch {
+     form.insertAdjacentHTML("beforeend", '<p role="status">這張票未送出。投票可能已關閉、你已投票，或連線中斷。</p>');
+     button.disabled = false;
+     return;
+    }
+   }
+   answers[round] = answer; render();
    document.querySelector(".feedback").focus();
   };
  }
@@ -129,7 +231,7 @@ function render() {
   const prefix = teacher || round === 0 ? "" : correct ? "答對了！" : "一起核對：";
   game.insertAdjacentHTML("beforeend",'<div class="feedback" tabindex="-1">' + prefix + feedback[round] +
    (round === 3 ? sql(query("SUM(net_sales)","v_sales_metrics")) : "") + '</div>');
-  if (mode === "class") game.insertAdjacentHTML("beforeend",'<p>本關已完成。請等老師分享下一關連結。</p>');
+  if (mode === "class") game.insertAdjacentHTML("beforeend", round === 0 && live.session ? '<p>投票已送出。請等老師分享下一關連結。</p>' : '<p>本關已完成。請等老師分享下一關連結。</p>');
  }
  if (mode !== "class") {
   game.insertAdjacentHTML("beforeend",'<div class="buttons"><button class="secondary" id="back"' + (round === 0 ? ' disabled' : '') +
