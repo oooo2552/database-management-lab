@@ -47,6 +47,7 @@ const votes = [0,0,0];
 const game = document.querySelector("#game");
 
 const live = {
+ ready: false, changing: false, syncError: "",
  session: /^[a-f0-9]{32}$/.test(params.get('session') || '') ? params.get('session') : '',
  connection: null, stop: [], counts: [0,0,0], open: false, message: '',
  async connect() {
@@ -81,8 +82,10 @@ const live = {
   this.stop = [
    api.onValue(api.ref(api.db,path+'/meta'), snap => {
     const meta = snap.val();
+    const next = Number.isInteger(meta?.round) ? meta.round - 1 : 0;
+    if (next !== round) go(next);
     this.open = !!meta?.open && meta.expires > Date.now();
-    this.message = this.open ? '投票已開放。請分享本關學生連結。' : '投票已關閉或已到期。';
+    this.message = this.open ? '投票已開放。學生只需加入教室一次。' : '投票已關閉或已到期。';
     this.draw();
    },fail),
    api.onValue(api.ref(api.db,path+'/votes'), snap => {
@@ -107,7 +110,7 @@ const live = {
     if (email && password) await api.signInWithEmailAndPassword(api.auth,email,password);
     if (!api.auth.currentUser || api.auth.currentUser.isAnonymous) throw Error('教師須先登入');
     const session = crypto.randomUUID().replaceAll('-','');
-    const values = {['sqlVotes/' + session + '/meta']: {open:true,expires:Date.now()+25200000}};
+    const values = {['sqlVotes/' + session + '/meta']: {open:true,expires:Date.now()+25200000,round:1}};
     if (this.session && this.open) values['sqlVotes/'+this.session+'/meta/open'] = false;
     await api.update(api.ref(api.db), values);
     this.session = session;
@@ -127,6 +130,39 @@ const live = {
   this.draw();
  }
 };
+async function joinClassroom() {
+ try {
+  const api = await live.connect();
+  if (!api.auth.currentUser?.isAnonymous) await api.signInAnonymously(api.auth);
+  api.onValue(api.ref(api.db,'sqlVotes/'+live.session+'/meta'), snap => {
+   const meta = snap.val();
+   if (!meta || meta.expires <= Date.now()) {
+    live.ready = false; live.syncError = '教室不存在或已到期，請向老師確認連結。'; render(); return;
+   }
+   const next = Number.isInteger(meta.round) ? meta.round - 1 : 0;
+   const first = !live.ready;
+   live.ready = true;
+   live.syncError = '';
+   if (first || next !== round) go(next);
+  }, () => { live.ready = false; live.syncError = '無法讀取教室，請確認連線後重新整理。'; render(); });
+ } catch { live.syncError = '無法加入教室，請確認網路後重新整理。'; render(); }
+}
+async function selectRound(next) {
+ if (mode !== 'teacher' || !live.session) { go(next); return; }
+ if (live.changing) return;
+ live.changing = true;
+ live.syncError = '';
+ render();
+ try {
+  const api = await live.connect();
+  const changes = {round:next+1};
+  if (next !== 0) changes.open=false;
+  await api.update(api.ref(api.db,'sqlVotes/'+live.session+'/meta'),changes);
+  if (round !== next) go(next);
+ } catch { live.syncError = '切關未成功，請確認教師登入與網路後重試。'; }
+ finally { live.changing=false; render(); }
+}
+if (mode === 'class' && live.session) joinClassroom();
 if (mode === 'teacher' && live.session) live.connect().then(api => live.watch(api)).catch(() => { live.message = '無法連線至 Firebase。'; live.draw(); });
 
 function options(name, labels) {
@@ -168,6 +204,11 @@ function go(next) {
 }
 function render() {
  const teacher = mode === "teacher";
+ if (mode === "class" && live.session && !live.ready) {
+  game.innerHTML = '<h2 id="heading" tabindex="-1">加入教室</h2><p role="status"></p>';
+  game.querySelector("[role=status]").textContent = live.syncError || "正在連線，將自動進入老師目前的關卡。";
+  return;
+ }
  const answer = answers[round];
  game.innerHTML = '<small>' + (teacher ? '教師投影' : mode === "class" ? "課堂作答" : "自主練習") +
  ' ・第 ' + (round + 1) + ' / 4 關</small><progress value="' + (round + 1) + '" max="4" aria-label="關卡進度"></progress>' +
@@ -175,8 +216,8 @@ function render() {
  if (teacher) {
   const link = new URL(location.href);
   link.search = "?mode=class&round=" + (round + 1);
-  if (round === 0 && live.session) link.searchParams.set("session",live.session);
-  game.insertAdjacentHTML("beforeend",'<p><label for="share">本關學生連結</label><input class="share" id="share" readonly></p>' +
+  if (live.session) link.search = "?mode=class&session=" + live.session;
+  game.insertAdjacentHTML("beforeend",'<p><label for="share">' + (live.session ? "教室加入連結（只需分享一次）" : "本關學生連結") + '</label><input class="share" id="share" readonly></p>' +
    '<button class="secondary" id="copy">複製學生連結</button> <span id="copied" role="status"></span>');
   document.querySelector("#share").value = link.href;
   document.querySelector("#copy").onclick = async () => {
@@ -205,6 +246,7 @@ function render() {
   if (answer) Object.entries(answer).forEach(([name,value]) => {form.querySelector('[name="' + name + '"][value="' + value + '"]').checked = true;});
   form.onsubmit = async event => {
    event.preventDefault();
+   const submittedRound = round;
    const answer = Object.fromEntries(new FormData(form));
    if (mode === "class" && round === 0 && live.session) {
     const button = form.querySelector("button");
@@ -217,7 +259,9 @@ function render() {
      return;
     }
    }
-   answers[round] = answer; render();
+   answers[submittedRound] = answer;
+   if (submittedRound !== round) return;
+   render();
    document.querySelector(".feedback").focus();
   };
  }
@@ -231,13 +275,14 @@ function render() {
   const prefix = teacher || round === 0 ? "" : correct ? "答對了！" : "一起核對：";
   game.insertAdjacentHTML("beforeend",'<div class="feedback" tabindex="-1">' + prefix + feedback[round] +
    (round === 3 ? sql(query("SUM(net_sales)","v_sales_metrics")) : "") + '</div>');
-  if (mode === "class") game.insertAdjacentHTML("beforeend", round === 0 && live.session ? '<p>投票已送出。請等老師分享下一關連結。</p>' : '<p>本關已完成。請等老師分享下一關連結。</p>');
+  if (mode === "class") game.insertAdjacentHTML("beforeend", live.session ? (round === 3 ? '<p>活動已完成。</p>' : '<p>已提交。老師切關時，這個頁面會自動更新。</p>') : '<p>本關已完成。請等老師分享下一關連結。</p>');
  }
  if (mode !== "class") {
-  game.insertAdjacentHTML("beforeend",'<div class="buttons"><button class="secondary" id="back"' + (round === 0 ? ' disabled' : '') +
-   '>上一關</button><button id="next"' + (!teacher && !answer ? ' disabled' : '') + '>' + (round === 3 ? "回到第一關" : "下一關") + '</button></div>');
-  document.querySelector("#back").onclick = () => go(round - 1);
-  document.querySelector("#next").onclick = () => go((round + 1) % 4);
+  game.insertAdjacentHTML("beforeend",'<p id="sync-status" role="status"></p><div class="buttons"><button class="secondary" id="back"' + (round === 0 || live.changing ? ' disabled' : '') +
+   '>上一關</button><button id="next"' + ((!teacher && !answer) || live.changing || (teacher && live.session && round === 3) ? ' disabled' : '') + '>' + (round === 3 ? (teacher && live.session ? "已到最後一關" : "回到第一關") : "下一關") + '</button></div>');
+  document.querySelector("#sync-status").textContent = live.syncError;
+  document.querySelector("#back").onclick = () => selectRound(round - 1);
+  document.querySelector("#next").onclick = () => selectRound((round + 1) % 4);
  }
 }
 render();
