@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>誰是銷售冠軍？｜資料庫管理 Lab</title>
+<style>
+:root{font:17px/1.65 system-ui,sans-serif;color:#182d2b;background:#f2f5ee}
+*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:24px}
+header{border-bottom:1px solid #c5d5ca;padding-bottom:16px}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1.1;margin:24px 0 12px}h2{margin:0 0 12px}
+a{color:#176148}nav,footer,.buttons{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:inherit;background:#175b45;color:white;border:1px solid #175b45;border-radius:8px;padding:8px 14px;cursor:pointer}button.secondary{background:white;color:#175b45}button:disabled{opacity:.45;cursor:default}
+article{background:white;border:1px solid #ccd8cf;border-radius:16px;padding:clamp(18px,4vw,36px);margin:20px 0}
+label.option{display:block;border:1px solid #ccd8cf;border-radius:8px;padding:10px;margin:8px 0;cursor:pointer}
+fieldset{border:0;padding:0;margin:12px 0}legend{font-weight:700}blockquote,.feedback{background:#e8f3eb;border-left:4px solid #247a59;margin:14px 0;padding:12px 16px}
+progress{width:100%;accent-color:#175b45}pre{white-space:pre-wrap;background:#132c27;color:#e7f6ee;padding:16px;border-radius:8px;overflow-wrap:anywhere}code{font: .9em ui-monospace,monospace}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:6px;border-bottom:1px solid #d6e0d8}.table{overflow:auto}input[type=number]{width:5em;font:inherit}input.share{width:100%;font:inherit}summary{cursor:pointer}small{color:#46635a}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ad5a12;outline-offset:3px}
+</style>
+<main>
+<header><a href="../../">資料庫管理 Lab</a><h1>誰是銷售冠軍？</h1><p>同一份電商資料，三種排名。找出主管真正想問的指標。</p><nav aria-label="模式"><a href="?mode=teacher">教師投影</a><a href="?mode=solo">自主練習</a></nav></header>
+<article id="game" aria-labelledby="heading"></article>
+<footer><small>輔仁大學資訊管理學系・資料庫管理</small></footer>
+<noscript>請啟用 JavaScript 以進行活動。</noscript>
+</main>
+<script>
+"use strict";
+const rows = [
+ ["輕量包","11/03",4,500,0],["輕量包","11/18",4,500,0],
+ ["防潑水包","11/05",3,1500,1500],["防潑水包","11/21",2,1500,1500],
+ ["通勤包","11/08",3,1000,0],["通勤包","11/24",3,1000,0]
+];
+const titles = ["先投票：什麼叫賣最好？","讀 SQL：兩個查詢會得出什麼？","主管揭曉：把查詢改成淨銷售額","上線前：把模糊問題問清楚"];
+const metrics = ["售出件數","退款前銷售額","淨銷售額"];
+const products = [...new Set(rows.map(row => row[0]))];
+const totals = products.map(name => {
+ const data = rows.filter(row => row[0] === name);
+ return {name, values:data.reduce(([units,gross,net],[,,qty,price,refund]) =>
+  [units + qty,gross + qty * price,net + qty * price - refund],[0,0,0])};
+});
+const winner = index => totals.reduce((best,row) => row.values[index] > best.values[index] ? row : best);
+const money = value => "$" + value.toLocaleString("zh-TW");
+const params = new URLSearchParams(location.search);
+const mode = ["teacher","class"].includes(params.get("mode")) ? params.get("mode") : "solo";
+const requestedRound = Number(params.get("round"));
+let round = Number.isInteger(requestedRound) && requestedRound >= 1 && requestedRound <= 4 ? requestedRound - 1 : 0;
+let revealed = false;
+const answers = {};
+const votes = [0,0,0];
+const game = document.querySelector("#game");
+function options(name, labels) {
+ return labels.map((label,i) => '<label class="option"><input type="radio" required name="' + name + '" value="' + i + '"> ' + label + '</label>').join("");
+}
+function table(headers, data) {
+ return '<div class="table"><table><thead><tr>' + headers.map(h => '<th scope="col">' + h + '</th>').join("") +
+ '</tr></thead><tbody>' + data.map(row => '<tr>' + row.map(value => '<td>' + value + '</td>').join("") + '</tr>').join("") + '</tbody></table></div>';
+}
+function query(formula, source) {
+ return 'SELECT product_name, ' + formula + ' AS metric\nFROM ' + source +
+ "\nWHERE sold_at >= '2026-11-01'\n  AND sold_at < '2026-12-01'\nGROUP BY product_name\nORDER BY metric DESC\nLIMIT 1;";
+}
+function sql(code) { return '<pre><code>' + code.replaceAll("&","&amp;").replaceAll("<","&lt;") + '</code></pre>'; }
+const question = [
+ '<blockquote>「上個月哪一款背包賣得最好？我要決定下個月的主打商品。」</blockquote>',
+ '<p>以下是 2026 年 11 月的教學資料。退款歸到原銷售月份。</p>' +
+ table(["商品","日期","件數","單價","退款"],rows.map(([n,d,q,p,r]) => [n,d,q,money(p),money(r)])) +
+ '<h3>查詢 A</h3>' + sql(query("SUM(quantity)","sales_lines")) +
+ '<h3>查詢 B</h3>' + sql(query("SUM(quantity * unit_price)","sales_lines")),
+ '<blockquote>主管說：「我要知道扣除退款後，哪款背包的淨銷售額最高。」</blockquote>' +
+ table(["商品","退款前銷售額","退款總額"],totals.map(({name,values:[,g,n]}) => [name,money(g),money(g-n)])),
+ '<p>下次有人說「幫我查賣得最好的商品」。系統不知道公司採用哪個指標時，下一步該怎麼做？</p>'
+];
+const feedback = [
+ '三個選項都說得通。請說說你為什麼用這個指標。下一關要看看口徑改變時，結果有沒有跟著改變。',
+ '查詢 A 的冠軍是' + winner(0).name + '，共 ' + winner(0).values[0] + ' 件。查詢 B 的冠軍是' + winner(1).name + '，共 ' + money(winner(1).values[1]) + '。兩條 SQL 的日期和分組相同，差別在 SUM。',
+ '使用 SUM(quantity * unit_price - refund_amount)。冠軍是' + winner(2).name + '，淨銷售額 ' + money(winner(2).values[2]) + '。防潑水包扣掉退款後是 ' + money(totals[1].values[2]) + '。',
+ '先釐清指標、期間和退款歸屬。如果已有核定口徑，可以說明採用的定義。語意層把指標定義整理成可重用的規則。這裡用 View 統一每筆明細的 net_sales，再按月份與商品彙總。'
+];
+const fields = [
+ '<fieldset><legend>你會用哪個指標？</legend>' + options("metric",metrics) + '</fieldset>',
+ '<fieldset><legend>查詢 A 的冠軍</legend>' + options("a",products) + '</fieldset><fieldset><legend>查詢 B 的冠軍</legend>' + options("b",products) + '</fieldset>',
+ '<fieldset><legend>哪個公式符合要求？</legend>' + options("formula",["件數 × 單價","件數 × 單價 − 退款","退款金額加總"]) + '</fieldset><fieldset><legend>新冠軍是哪款？</legend>' + options("product",products) + '</fieldset>',
+ '<fieldset><legend>選出最合適的下一步</legend>' + options("next",["先用件數排名","先確認指標與期間，再執行","回傳三個冠軍，讓主管自己猜"]) + '</fieldset>'
+];
+function go(next) {
+ round = next; revealed = false; render(); document.querySelector("#heading").focus();
+}
+function render() {
+ const teacher = mode === "teacher";
+ const answer = answers[round];
+ game.innerHTML = '<small>' + (teacher ? '教師投影' : mode === "class" ? "課堂作答" : "自主練習") +
+ ' ・第 ' + (round + 1) + ' / 4 關</small><progress value="' + (round + 1) + '" max="4" aria-label="關卡進度"></progress>' +
+ '<h2 id="heading" tabindex="-1">' + titles[round] + '</h2>' + question[round];
+ if (teacher) {
+  const link = new URL(location.href);
+  link.search = "?mode=class&round=" + (round + 1);
+  game.insertAdjacentHTML("beforeend",'<p><label for="share">本關學生連結</label><input class="share" id="share" readonly></p>' +
+   '<button class="secondary" id="copy">複製學生連結</button> <span id="copied" role="status"></span><p><small>學生可用手機作答。請用舉手或外部投票收集全班反應，本頁可手動記錄第一關票數。</small></p>');
+  document.querySelector("#share").value = link.href;
+  document.querySelector("#copy").onclick = async () => {
+   try { await navigator.clipboard.writeText(link.href); document.querySelector("#copied").textContent = "已複製"; }
+   catch { document.querySelector("#share").select(); document.querySelector("#copied").textContent = "已選取連結，請手動複製"; }
+  };
+  if (round === 0) {
+   const total = votes.reduce((sum,n) => sum+n,0);
+   game.insertAdjacentHTML("beforeend",'<fieldset><legend>全班票數（手動輸入）</legend>' +
+    metrics.map((label,i) => '<p><label>' + label + ' <input type="number" min="0" step="1" data-vote="' + i + '" value="' + votes[i] + '"></label></p>').join("") +
+    '<p aria-live="polite" id="vote-total">共 ' + total + ' 票</p></fieldset>');
+   game.querySelectorAll("[data-vote]").forEach(input => input.oninput = () => {
+    votes[Number(input.dataset.vote)] = Math.max(0, Math.floor(input.valueAsNumber || 0));
+    document.querySelector("#vote-total").textContent = "共 " + votes.reduce((sum,n) => sum+n,0) + " 票";
+   });
+  }
+  game.insertAdjacentHTML("beforeend",'<button id="reveal">' + (revealed ? "收起解說" : "揭曉與解說") + '</button>');
+  document.querySelector("#reveal").onclick = () => {revealed = !revealed; render(); document.querySelector("#reveal").focus();};
+ } else {
+  game.insertAdjacentHTML("beforeend",'<form>' + fields[round] + '<button>提交答案</button></form>');
+  const form = game.querySelector("form");
+  if (answer) Object.entries(answer).forEach(([name,value]) => {form.querySelector('[name="' + name + '"][value="' + value + '"]').checked = true;});
+  form.onsubmit = event => {
+   event.preventDefault(); answers[round] = Object.fromEntries(new FormData(form)); render();
+   document.querySelector(".feedback").focus();
+  };
+ }
+ if (revealed || answer) {
+  const correct = [
+   true,
+   answer?.a === String(products.indexOf(winner(0).name)) && answer?.b === String(products.indexOf(winner(1).name)),
+   answer?.formula === "1" && answer?.product === String(products.indexOf(winner(2).name)),
+   answer?.next === "1"
+  ][round];
+  const prefix = teacher || round === 0 ? "" : correct ? "答對了！" : "一起核對：";
+  game.insertAdjacentHTML("beforeend",'<div class="feedback" tabindex="-1">' + prefix + feedback[round] +
+   (round === 3 ? sql(query("SUM(net_sales)","v_sales_metrics")) : "") + '</div>');
+  if (mode === "class") game.insertAdjacentHTML("beforeend",'<p>本關已完成。請等老師分享下一關連結。</p>');
+ }
+ if (mode !== "class") {
+  game.insertAdjacentHTML("beforeend",'<div class="buttons"><button class="secondary" id="back"' + (round === 0 ? ' disabled' : '') +
+   '>上一關</button><button id="next"' + (!teacher && !answer ? ' disabled' : '') + '>' + (round === 3 ? "回到第一關" : "下一關") + '</button></div>');
+  document.querySelector("#back").onclick = () => go(round - 1);
+  document.querySelector("#next").onclick = () => go((round + 1) % 4);
+ }
+}
+render();
+</script>
+</html>
