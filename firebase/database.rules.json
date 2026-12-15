@@ -110,6 +110,9 @@
           },
           "$other": {
             ".validate": false
+          },
+          "round": {
+            ".validate": "newData.val() === 1 || newData.val() === 2 || newData.val() === 3 || newData.val() === 4"
           }
         },
         "votes": {
